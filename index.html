@@ -1,0 +1,505 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { Wallet, PiggyBank, CreditCard, Smile, HeartCrack, AlertTriangle, TrendingUp, Calendar, ArrowRight, ShieldCheck, Skull } from 'lucide-react';
+
+// --- DATABASE EVENT ---
+const EVENTS = [
+  {
+    title: "Undangan Nikah Beruntun",
+    desc: "Bulan ini ada 3 teman baik dan mantan yang menikah. Kamu harus datang.",
+    choices: [
+      { text: "Beri amplop tebal agar gengsi terjaga (Rp 1.500.000)", cost: 1500000, hap: 10 },
+      { text: "Beri amplop standar (Rp 500.000)", cost: 500000, hap: -5 },
+      { text: "Alasan sakit, tidak datang (Rp 0)", cost: 0, hap: -15 }
+    ]
+  },
+  {
+    title: "Flash Sale 11.11",
+    desc: "Gadget impianmu diskon 30% hari ini saja! Teman-teman kantormu sudah pada beli.",
+    choices: [
+      { text: "Checkout sekarang! (Rp 3.000.000)", cost: 3000000, hap: 25 },
+      { text: "Tahan nafsu, tutup aplikasinya (Rp 0)", cost: 0, hap: -10 }
+    ]
+  },
+  {
+    title: "Kesehatan Terganggu",
+    desc: "Kamu tipes karena sering lembur dan makan mie instan.",
+    choices: [
+      { text: "Dirawat di RS (Asuransi cover sebagian, sisa Rp 2.000.000)", cost: 2000000, hap: -10 },
+      { text: "Rawat jalan & paksakan kerja (Beli obat Rp 500.000)", cost: 500000, hap: -30 }
+    ]
+  },
+  {
+    title: "Keluarga Butuh Pinjaman",
+    desc: "Sepupu jauh tiba-tiba chat meminjam uang untuk 'modal usaha' (kemungkinan kecil dibayar).",
+    choices: [
+      { text: "Pinjamkan (Rp 1.000.000)", cost: 1000000, hap: 5 },
+      { text: "Tolak dengan halus (Rp 0)", cost: 0, hap: -15 }
+    ]
+  },
+  {
+    title: "Healing & Self-Reward",
+    desc: "Bulan ini sangat berat. Kamu butuh liburan singkat agar tidak gila.",
+    choices: [
+      { text: "Staycation di Hotel Bintang 4 (Rp 1.500.000)", cost: 1500000, hap: 30 },
+      { text: "Nongkrong di Cafe Aesthetic (Rp 300.000)", cost: 300000, hap: 10 },
+      { text: "Tidur saja di kosan (Rp 0)", cost: 0, hap: -20 }
+    ]
+  },
+  {
+    title: "Investasi Bodong?",
+    desc: "Teman SMA menawarkan investasi crypto koin baru. Katanya bisa untung 10x lipat.",
+    choices: [
+      { text: "Ikut modalin (Rp 2.000.000) - (Berisiko!)", cost: 2000000, hap: 5, isGamble: true },
+      { text: "Skip, mending nabung konvensional (Rp 0)", cost: 0, hap: 0 }
+    ]
+  },
+  {
+    title: "Kendaraan Rusak",
+    desc: "Motor/Mobilmu mogok di tengah jalan dan harus masuk bengkel.",
+    choices: [
+      { text: "Servis total & ganti sparepart ori (Rp 1.200.000)", cost: 1200000, hap: 0 },
+      { text: "Servis seadanya asal jalan (Rp 400.000)", cost: 400000, hap: -10 }
+    ]
+  }
+];
+
+const TARGET_SAVINGS = 25000000;
+const MAX_MONTHS = 12;
+
+export default function App() {
+  const [gameState, setGameState] = useState('START'); // START, PLAYING, GAMEOVER, WIN
+  const [month, setMonth] = useState(1);
+  const [cash, setCash] = useState(0);
+  const [savings, setSavings] = useState(0);
+  const [debt, setDebt] = useState(0);
+  const [happiness, setHappiness] = useState(100);
+  const [salary, setSalary] = useState(8000000);
+  const [basicNeeds, setBasicNeeds] = useState(4000000);
+  const [currentEvent, setCurrentEvent] = useState(null);
+  const [logs, setLogs] = useState([]);
+  
+  // Bank state
+  const [transferAmount, setTransferAmount] = useState('');
+  const [transferType, setTransferType] = useState('toSavings'); // toSavings, withdrawSavings, payDebt
+
+  const logsEndRef = useRef(null);
+
+  useEffect(() => {
+    if (logsEndRef.current) {
+      logsEndRef.current.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [logs]);
+
+  useEffect(() => {
+    if (happiness <= 0 && gameState === 'PLAYING') {
+      setGameState('GAMEOVER_BURNOUT');
+    }
+    if (debt >= 20000000 && gameState === 'PLAYING') {
+      setGameState('GAMEOVER_DEBT');
+    }
+  }, [happiness, debt, gameState]);
+
+  const formatIDR = (amount) => {
+    return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(amount);
+  };
+
+  const addLog = (message, type = 'neutral') => {
+    setLogs(prev => [...prev, { text: message, type, id: Date.now() + Math.random() }]);
+  };
+
+  const startGame = () => {
+    setGameState('PLAYING');
+    setMonth(1);
+    setCash(salary - basicNeeds);
+    setSavings(0);
+    setDebt(0);
+    setHappiness(80);
+    setLogs([]);
+    addLog(`Bulan 1: Gaji Rp 8 Juta masuk. Dipotong biaya hidup (Kos, Makan, Transport) Rp 4 Juta. Sisa Uang Tunai: Rp 4 Juta.`, 'income');
+    setTimeout(triggerRandomEvent, 1500);
+  };
+
+  const triggerRandomEvent = () => {
+    const randomEvt = EVENTS[Math.floor(Math.random() * EVENTS.length)];
+    setCurrentEvent(randomEvt);
+  };
+
+  const handleEventChoice = (choice) => {
+    let cost = choice.cost;
+    let actualHap = choice.hap;
+    
+    // Gamble mechanic for specific events
+    if (choice.isGamble) {
+      const isWin = Math.random() > 0.7; // 30% chance to win
+      if (isWin) {
+        cost = -4000000; // Profit
+        actualHap += 20;
+        addLog(`HOKI! Koin crypto-mu meroket! Untung Rp 4.000.000`, 'income');
+      } else {
+        actualHap -= 20;
+        addLog(`RUGI BANDAR! Koin crypto-mu scam. Uang Rp 2.000.000 hangus.`, 'expense');
+      }
+    }
+
+    let newCash = cash - cost;
+    let newDebt = debt;
+    let logMsg = `Pilihan: ${choice.text}.`;
+
+    // Paylater / Debt mechanic
+    if (newCash < 0) {
+      const shortfall = Math.abs(newCash);
+      newDebt += shortfall;
+      newCash = 0;
+      logMsg += ` Uang tunai tidak cukup! Terpaksa pakai Paylater/Utang sebesar ${formatIDR(shortfall)}.`;
+      addLog(logMsg, 'expense');
+    } else {
+      if (cost > 0) addLog(logMsg, 'expense');
+      else addLog(logMsg, 'neutral');
+    }
+
+    setCash(newCash);
+    setDebt(newDebt);
+    setHappiness(Math.min(100, Math.max(0, happiness + actualHap)));
+    setCurrentEvent(null);
+  };
+
+  const handleTransfer = () => {
+    const amount = parseInt(transferAmount.replace(/[^0-9]/g, ''));
+    if (!amount || isNaN(amount) || amount <= 0) return;
+
+    if (transferType === 'toSavings') {
+      if (amount > cash) {
+        alert("Uang tunai tidak cukup!");
+        return;
+      }
+      setCash(cash - amount);
+      setSavings(savings + amount);
+      addLog(`Menabung: ${formatIDR(amount)} ke Rekening Tabungan.`, 'neutral');
+    } else if (transferType === 'withdrawSavings') {
+      if (amount > savings) {
+        alert("Saldo tabungan tidak cukup!");
+        return;
+      }
+      setSavings(savings - amount);
+      setCash(cash + amount);
+      addLog(`Menarik Tabungan: ${formatIDR(amount)} ke Uang Tunai.`, 'warning');
+    } else if (transferType === 'payDebt') {
+      if (amount > cash) {
+        alert("Uang tunai tidak cukup untuk bayar utang!");
+        return;
+      }
+      const actualPayment = Math.min(amount, debt);
+      setCash(cash - actualPayment);
+      setDebt(debt - actualPayment);
+      addLog(`Membayar Utang: ${formatIDR(actualPayment)}.`, 'income');
+    }
+    setTransferAmount('');
+  };
+
+  const endMonth = () => {
+    if (month >= MAX_MONTHS) {
+      if (savings >= TARGET_SAVINGS) {
+        setGameState('WIN');
+      } else {
+        setGameState('GAMEOVER_POOR');
+      }
+      return;
+    }
+
+    // Apply interest calculations
+    const debtInterest = Math.floor(debt * 0.05); // 5% monthly interest on debt (Paylater is cruel)
+    const newDebt = debt + debtInterest;
+    
+    const savingsInterest = Math.floor(savings * 0.005); // 0.5% return on savings
+    const newSavings = savings + savingsInterest;
+
+    let newCash = cash + salary - basicNeeds;
+    let turnLog = `--- BULAN ${month + 1} --- Gaji cair! Setelah dipotong kebutuhan pokok, Uang Tunai bertambah ${formatIDR(salary - basicNeeds)}.`;
+    
+    if (debtInterest > 0) {
+      turnLog += ` Bunga Paylater bulan ini: ${formatIDR(debtInterest)}.`;
+    }
+    if (savingsInterest > 0) {
+      turnLog += ` Bunga Tabungan bulan ini: ${formatIDR(savingsInterest)}.`;
+    }
+
+    // Passive happiness drain (Adulting is stressful)
+    const hapDrain = 5;
+    
+    setCash(newCash);
+    setSavings(newSavings);
+    setDebt(newDebt);
+    setHappiness(Math.max(0, happiness - hapDrain));
+    setMonth(month + 1);
+    addLog(turnLog, 'neutral');
+
+    setTimeout(triggerRandomEvent, 1500);
+  };
+
+  // --- RENDERING SCREENS ---
+
+  if (gameState === 'START') {
+    return (
+      <div className="min-h-screen bg-slate-900 text-slate-200 flex flex-col items-center justify-center p-6 font-sans">
+        <div className="max-w-xl bg-slate-800 p-8 rounded-2xl shadow-2xl border border-slate-700 text-center">
+          <div className="w-20 h-20 bg-emerald-500/20 text-emerald-400 rounded-full flex items-center justify-center mx-auto mb-6">
+            <Wallet size={40} />
+          </div>
+          <h1 className="text-4xl font-extrabold text-white mb-4">Realita Gajian</h1>
+          <p className="text-xl text-slate-300 mb-2">Simulator Dewasa & Finansial</p>
+          <div className="bg-slate-700/50 p-4 rounded-lg text-left mb-6 space-y-2 text-sm text-slate-300">
+            <p><strong>Misi:</strong> Bertahan hidup selama 12 bulan dan kumpulkan <strong>Dana Darurat Rp 25.000.000</strong>.</p>
+            <p><strong>Gaji Pokok:</strong> Rp 8.000.000 / bulan</p>
+            <p><strong>Biaya Hidup Wajib:</strong> Rp 4.000.000 / bulan (Kos, Makan, Transport)</p>
+            <p className="text-amber-400 mt-2">⚠️ Hati-hati dengan jebakan FOMO, Paylater berbunga tinggi, dan stress pekerjaan (Burnout).</p>
+          </div>
+          <button 
+            onClick={startGame}
+            className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-4 px-8 rounded-xl transition-all transform hover:scale-105"
+          >
+            Mulai Kehidupan Orang Dewasa
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (gameState.startsWith('GAMEOVER') || gameState === 'WIN') {
+    return (
+      <div className="min-h-screen bg-slate-900 text-slate-200 flex flex-col items-center justify-center p-6 font-sans">
+        <div className="max-w-xl bg-slate-800 p-8 rounded-2xl shadow-2xl border border-slate-700 text-center">
+          {gameState === 'WIN' ? (
+            <>
+              <ShieldCheck size={64} className="text-emerald-400 mx-auto mb-4" />
+              <h1 className="text-3xl font-bold text-white mb-2">KEBEBASAN FINANSIAL!</h1>
+              <p className="text-emerald-400 mb-4">Kamu berhasil mengumpulkan Dana Darurat dan lolos dari jeratan *Rat Race* tahun pertama.</p>
+            </>
+          ) : (
+            <>
+              <Skull size={64} className="text-rose-500 mx-auto mb-4" />
+              <h1 className="text-3xl font-bold text-white mb-2">GAME OVER</h1>
+              <p className="text-rose-400 mb-4">
+                {gameState === 'GAMEOVER_BURNOUT' && "Kamu mengalami BURNOUT parah! Kurang liburan dan terlalu stres mikirin uang membuatmu jatuh sakit dan harus resign dari pekerjaan."}
+                {gameState === 'GAMEOVER_DEBT' && "TERJERAT PINJOL & PAYLATER! Utangmu menumpuk melebihi batas wajar. Gaji habis hanya untuk bayar bunga."}
+                {gameState === 'GAMEOVER_POOR' && `Tahun berakhir, tapi tabunganmu kurang dari target (Terkumpul: ${formatIDR(savings)} dari Rp 25 Juta). Kamu belum memiliki jaring pengaman finansial yang kuat.`}
+              </p>
+            </>
+          )}
+
+          <div className="bg-slate-900 p-4 rounded-lg text-left mb-6 space-y-2 border border-slate-700">
+            <h3 className="text-lg font-semibold text-white border-b border-slate-700 pb-2 mb-2">Rapor Finansial Akhir:</h3>
+            <p className="flex justify-between"><span>Total Tabungan:</span> <span className="font-mono text-emerald-400">{formatIDR(savings)}</span></p>
+            <p className="flex justify-between"><span>Sisa Utang:</span> <span className="font-mono text-rose-400">{formatIDR(debt)}</span></p>
+            <p className="flex justify-between"><span>Kesehatan Mental:</span> <span className="font-mono text-amber-400">{happiness}%</span></p>
+          </div>
+
+          <button 
+            onClick={() => setGameState('START')}
+            className="w-full bg-slate-700 hover:bg-slate-600 text-white font-bold py-3 px-8 rounded-xl transition-all"
+          >
+            Coba Lagi (Reinkarnasi)
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // --- PLAYING STATE ---
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-300 p-4 md:p-8 font-sans">
+      <div className="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-3 gap-6">
+        
+        {/* HEADER / STATUS BAR */}
+        <div className="lg:col-span-3 flex flex-col md:flex-row justify-between items-center bg-slate-900 border border-slate-800 p-4 rounded-2xl shadow-lg">
+          <div className="flex items-center space-x-3 mb-4 md:mb-0">
+            <Calendar className="text-indigo-400" size={32} />
+            <div>
+              <p className="text-xs text-slate-500 uppercase tracking-wider font-bold">Waktu Berjalan</p>
+              <h2 className="text-2xl font-bold text-white">Bulan {month} / {MAX_MONTHS}</h2>
+            </div>
+          </div>
+
+          <div className="flex flex-col w-full md:w-1/3">
+            <div className="flex justify-between text-sm mb-1">
+              <span className="flex items-center"><Smile size={16} className="mr-1 text-amber-400"/> Kesehatan Mental</span>
+              <span className="font-bold">{happiness}%</span>
+            </div>
+            <div className="w-full bg-slate-800 rounded-full h-3">
+              <div 
+                className={`h-3 rounded-full transition-all duration-500 ${happiness > 60 ? 'bg-emerald-500' : happiness > 30 ? 'bg-amber-500' : 'bg-rose-500'}`} 
+                style={{ width: `${happiness}%` }}
+              ></div>
+            </div>
+            {happiness < 30 && <p className="text-xs text-rose-400 mt-1 animate-pulse">Awas Burnout! Perlu hiburan.</p>}
+          </div>
+        </div>
+
+        {/* LEFT COLUMN: STATS & BANK */}
+        <div className="lg:col-span-1 space-y-6">
+          
+          {/* STATS CARDS */}
+          <div className="grid grid-cols-1 gap-4">
+            <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl shadow-md flex items-center justify-between">
+              <div>
+                <p className="text-xs text-slate-500 uppercase font-bold">Uang Tunai / Dompet</p>
+                <p className="text-xl font-mono text-white mt-1">{formatIDR(cash)}</p>
+              </div>
+              <div className="w-10 h-10 bg-blue-500/10 rounded-full flex items-center justify-center text-blue-400"><Wallet size={20}/></div>
+            </div>
+
+            <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl shadow-md flex items-center justify-between">
+              <div>
+                <p className="text-xs text-slate-500 uppercase font-bold flex justify-between">
+                  <span>Tabungan Darurat</span>
+                </p>
+                <p className="text-xl font-mono text-emerald-400 mt-1">{formatIDR(savings)}</p>
+                <p className="text-xs text-slate-500 mt-1">Target: {formatIDR(TARGET_SAVINGS)}</p>
+              </div>
+              <div className="w-10 h-10 bg-emerald-500/10 rounded-full flex items-center justify-center text-emerald-400"><PiggyBank size={20}/></div>
+            </div>
+
+            <div className="bg-slate-900 border border-rose-900/30 p-4 rounded-2xl shadow-md flex items-center justify-between relative overflow-hidden">
+              {debt > 0 && <div className="absolute top-0 left-0 w-1 h-full bg-rose-500"></div>}
+              <div>
+                <p className="text-xs text-rose-500/70 uppercase font-bold">Utang / Paylater (Bunga 5%/bln)</p>
+                <p className="text-xl font-mono text-rose-400 mt-1">{formatIDR(debt)}</p>
+              </div>
+              <div className="w-10 h-10 bg-rose-500/10 rounded-full flex items-center justify-center text-rose-400"><CreditCard size={20}/></div>
+            </div>
+          </div>
+
+          {/* BANKING APP (ACTION PANEL) */}
+          <div className={`bg-slate-900 border border-slate-800 p-5 rounded-2xl shadow-md transition-opacity ${currentEvent ? 'opacity-50 pointer-events-none' : 'opacity-100'}`}>
+            <h3 className="font-bold text-white mb-4 flex items-center"><TrendingUp size={18} className="mr-2 text-indigo-400"/> Aplikasi M-Banking</h3>
+            
+            <div className="space-y-3 mb-4">
+              <select 
+                value={transferType} 
+                onChange={(e) => setTransferType(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-700 text-slate-300 text-sm rounded-lg p-3 outline-none focus:border-indigo-500"
+              >
+                <option value="toSavings">Pindahkan Tunai ➡️ Tabungan</option>
+                <option value="withdrawSavings">Tarik Tabungan ➡️ Tunai</option>
+                <option value="payDebt">Bayar Tagihan Paylater</option>
+              </select>
+
+              <div className="relative">
+                <span className="absolute left-3 top-3 text-slate-500">Rp</span>
+                <input 
+                  type="text" 
+                  placeholder="0"
+                  value={transferAmount}
+                  onChange={(e) => {
+                    const val = e.target.value.replace(/[^0-9]/g, '');
+                    setTransferAmount(val ? new Intl.NumberFormat('id-ID').format(val) : '');
+                  }}
+                  className="w-full bg-slate-950 border border-slate-700 text-white font-mono rounded-lg p-3 pl-10 outline-none focus:border-indigo-500"
+                />
+              </div>
+            </div>
+
+            <button 
+              onClick={handleTransfer}
+              className="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-3 rounded-lg transition-colors text-sm"
+            >
+              Proses Transaksi
+            </button>
+          </div>
+
+          {/* NEXT TURN BUTTON */}
+          <button 
+            disabled={currentEvent !== null}
+            onClick={endMonth}
+            className={`w-full py-4 rounded-2xl font-bold flex items-center justify-center text-lg transition-all ${
+              currentEvent 
+                ? 'bg-slate-800 text-slate-600 cursor-not-allowed' 
+                : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-[0_0_15px_rgba(16,185,129,0.4)]'
+            }`}
+          >
+            Lanjut Bulan Depan <ArrowRight className="ml-2" size={20}/>
+          </button>
+
+        </div>
+
+        {/* RIGHT COLUMN: EVENTS & LOGS */}
+        <div className="lg:col-span-2 space-y-6 flex flex-col h-[calc(100vh-140px)] md:h-auto">
+          
+          {/* EVENT MODAL (INLINE) */}
+          {currentEvent ? (
+            <div className="bg-indigo-900/20 border border-indigo-500/30 p-6 rounded-2xl shadow-2xl relative overflow-hidden flex-shrink-0 animate-in fade-in slide-in-from-top-4">
+              <div className="absolute top-0 left-0 w-full h-1 bg-indigo-500"></div>
+              <div className="flex items-start mb-4">
+                <div className="p-3 bg-indigo-500/20 rounded-xl mr-4">
+                  <AlertTriangle className="text-indigo-400" size={28} />
+                </div>
+                <div>
+                  <span className="text-xs text-indigo-400 font-bold uppercase tracking-wider mb-1 block">Kejadian Bulan Ini</span>
+                  <h3 className="text-xl font-bold text-white">{currentEvent.title}</h3>
+                </div>
+              </div>
+              <p className="text-slate-300 mb-6 leading-relaxed">{currentEvent.desc}</p>
+              
+              <div className="space-y-3">
+                {currentEvent.choices.map((choice, idx) => (
+                  <button 
+                    key={idx}
+                    onClick={() => handleEventChoice(choice)}
+                    className="w-full text-left bg-slate-800 hover:bg-slate-700 border border-slate-700 p-4 rounded-xl transition-all group flex justify-between items-center"
+                  >
+                    <span className="text-sm md:text-base font-medium">{choice.text}</span>
+                    <div className="flex space-x-2 text-xs">
+                       {choice.hap !== 0 && (
+                         <span className={`px-2 py-1 rounded ${choice.hap > 0 ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400'}`}>
+                           {choice.hap > 0 ? '+' : ''}{choice.hap} Mental
+                         </span>
+                       )}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+             <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl flex-shrink-0 text-center flex flex-col justify-center text-slate-500 min-h-[250px]">
+               <ShieldCheck size={48} className="mx-auto mb-3 text-slate-700" />
+               <p>Bulan ini aman terkendali.</p>
+               <p className="text-sm">Silakan atur keuanganmu atau lanjut ke bulan berikutnya.</p>
+             </div>
+          )}
+
+          {/* LOGS / HISTORY */}
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl flex-grow flex flex-col overflow-hidden min-h-[300px]">
+            <div className="p-4 border-b border-slate-800 bg-slate-900/50">
+              <h3 className="font-bold text-white text-sm">Catatan Finansial</h3>
+            </div>
+            <div className="p-4 overflow-y-auto flex-grow space-y-3 font-mono text-sm">
+              {logs.length === 0 ? (
+                <p className="text-slate-600 text-center mt-10">Belum ada aktivitas.</p>
+              ) : (
+                logs.map((log) => (
+                  <div key={log.id} className="flex items-start animate-in fade-in">
+                    <span className="mr-3 mt-1">
+                      {log.type === 'income' && <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>}
+                      {log.type === 'expense' && <span className="w-2 h-2 rounded-full bg-rose-500 inline-block"></span>}
+                      {log.type === 'warning' && <span className="w-2 h-2 rounded-full bg-amber-500 inline-block"></span>}
+                      {log.type === 'neutral' && <span className="w-2 h-2 rounded-full bg-slate-500 inline-block"></span>}
+                    </span>
+                    <p className={`
+                      ${log.type === 'income' ? 'text-emerald-400' : ''}
+                      ${log.type === 'expense' ? 'text-rose-400' : ''}
+                      ${log.type === 'warning' ? 'text-amber-400' : ''}
+                      ${log.type === 'neutral' ? 'text-slate-400' : ''}
+                    `}>
+                      {log.text}
+                    </p>
+                  </div>
+                ))
+              )}
+              <div ref={logsEndRef} />
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  );
+}
